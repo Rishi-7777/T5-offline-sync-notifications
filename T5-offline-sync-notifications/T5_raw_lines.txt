@@ -1,0 +1,120 @@
+40	
+41	import { auth, db } from './firebaseConfig';
+42	import AsyncStorage from '@react-native-async-storage/async-storage';
+43	import NetInfo from '@react-native-community/netinfo';
+44	import * as Notifications from 'expo-notifications';
+45	
+46	// Configure how notifications display while the app is open
+47	Notifications.setNotificationHandler({
+232	  const [assignmentMode, setAssignmentMode] = useState('single');
+233	  const [selectedInternId, setSelectedInternId] = useState('');
+234	
+235	  // LEARNING
+236	
+237	  const [completedLessons, setCompletedLessons] = useState({});
+238	  const [selectedCourse, setSelectedCourse] = useState(null);
+239	  const [savingLesson, setSavingLesson] = useState(false);
+240	
+241	  // ATTENDANCE
+242	
+243	  const [attendance, setAttendance] = useState([]);
+244	
+245	  // ADMIN DATA
+246	
+247	  const [allInterns, setAllInterns] = useState([]);
+248	  // REST API - TECH UPDATES
+249	
+250	const [techUpdates, setTechUpdates] = useState([]);
+251	const [apiLoading, setApiLoading] = useState(false);
+252	const [apiError, setApiError] = useState('');
+253	const [lastUpdated, setLastUpdated] = useState('');
+254	
+255	  // TASK 6 - AI ASSISTANT CHAT
+256	  const [aiMessages, setAiMessages] = useState([
+257	    {
+258	      id: 'welcome',
+259	      role: 'model',
+260	      text: 'Hi! I am Megthiran AI. Ask me about programming, your internship tasks, Java, web development, or learning plans.',
+261	    },
+262	  ]);
+263	  const [aiInput, setAiInput] = useState('');
+264	  const [aiLoading, setAiLoading] = useState(false);
+265	    // TASK 5 - OFFLINE-FIRST, NOTIFICATIONS & BACKGROUND SYNC
+266	  const [isOnline, setIsOnline] = useState(true);
+267	  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+268	
+269	  const saveCache = async (key, value) => {
+270	    try {
+271	      await AsyncStorage.setItem(key, JSON.stringify(value));
+272	    } catch (e) {
+273	      console.log('Cache save error:', e);
+274	    }
+275	  };
+276	
+277	  const loadCache = async (key, fallback = null) => {
+278	    try {
+279	      const raw = await AsyncStorage.getItem(key);
+280	      return raw ? JSON.parse(raw) : fallback;
+281	    } catch (e) {
+282	      console.log('Cache load error:', e);
+283	      return fallback;
+284	    }
+285	  };
+286	
+287	  const enqueueSyncAction = async (action) => {
+288	    const queue = await loadCache(CACHE_KEYS.SYNC_QUEUE, []);
+289	    const updated = [...queue, { ...action, queuedAt: Date.now() }];
+290	    await saveCache(CACHE_KEYS.SYNC_QUEUE, updated);
+291	    setPendingSyncCount(updated.length);
+292	  };
+293	
+294	  const scheduleLocalNotification = async (title, body) => {
+295	    try {
+296	      const { status } = await Notifications.requestPermissionsAsync();
+297	      if (status !== 'granted') return;
+298	      await Notifications.scheduleNotificationAsync({
+299	        content: { title, body },
+300	        trigger: null, // Immediate local notification
+301	      });
+302	    } catch (e) {
+303	      console.log('Notification error:', e);
+304	    }
+305	  };
+306	
+307	  const flushSyncQueue = async () => {
+308	    const queue = await loadCache(CACHE_KEYS.SYNC_QUEUE, []);
+309	    if (!queue.length || !auth.currentUser) return;
+310	
+311	    const remaining = [];
+312	    for (const item of queue) {
+313	      try {
+314	        if (item.type === 'TOGGLE_TASK') {
+315	          await updateDoc(doc(db, 'tasks', item.taskId), {
+316	            completed: item.completed,
+317	            updatedAt: serverTimestamp(),
+318	          });
+319	        } else if (item.type === 'TOGGLE_LESSON') {
+320	          await setDoc(
+321	            doc(db, 'learningProgress', item.userId),
+322	            {
+323	              userId: item.userId,
+655	const fetchTechUpdates = async () => {
+656	  setApiLoading(true);
+657	  setApiError('');
+658	
+659	  try {
+660	    const response = await fetch(
+661	      'https://hacker-news.firebaseio.com/v0/topstories.json'
+662	    );
+663	
+664	    if (!response.ok) {
+665	      throw new Error('Failed to fetch updates');
+666	    }
+667	
+668	    const ids = await response.json();
+669	
+670	    const stories = await Promise.all(
+671	      ids.slice(0, 20).map(async id => {
+672	        const res = await fetch(
+673	          `https://hacker-news.firebaseio.com/v0/item/${id}.json`
+674	        );
